@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0e1113">
+<meta name="mobile-web-app-capable" content="yes">
+<title>跑步記錄</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f3f4f1,#0e1113);--card:light-dark(#fff,#181d20);--ink:light-dark(#121517,#eef1ee);--mute:light-dark(#5b656a,#98a3a7);--line:light-dark(#e2e5e0,#273035);--acc:#ff4b36;--acc-ink:light-dark(#d02e1b,#ff6a55);--teal:light-dark(#0c8577,#35c2ae);--good:light-dark(#178a4c,#3ccf7d);--warn:light-dark(#a86e00,#f2b33d);--bad:light-dark(#c62d1f,#ff6a55);--tabh:64px}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;overflow-x:clip;padding-bottom:calc(var(--tabh) + env(safe-area-inset-bottom));-webkit-tap-highlight-color:transparent}
+.num{font-family:"Barlow Condensed",system-ui,sans-serif;font-variant-numeric:tabular-nums;font-weight:600}
+button,.btn{font:inherit;font-weight:600;color:inherit;border:0;border-radius:14px;min-height:48px;padding:0 18px;background:var(--card);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,.btn:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+.pri{background:var(--acc);color:#fff}
+.bad{color:var(--bad)}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#v-run{display:flex;flex-direction:column;min-height:calc(100dvh - var(--tabh) - env(safe-area-inset-bottom))}
+#lmapw{position:relative;flex:1 1 36vh;min-height:30vh;background:var(--line)}
+#lmap{position:absolute;inset:0;z-index:0}
+.nomap #lmap::after{content:"地圖載入失敗（不影響記錄）";position:absolute;inset:0;display:grid;place-items:center;color:var(--mute);font-size:14px}
+.chip{position:absolute;top:calc(10px + env(safe-area-inset-top));left:10px;z-index:500;min-height:40px;border-radius:99px;padding:0 14px 0 12px;font-size:14px;gap:8px;box-shadow:0 2px 12px #0004}
+.chip i{width:10px;height:10px;border-radius:50%;background:var(--mute);flex:none}
+.chip.good i{background:var(--good)}.chip.ok i{background:var(--warn)}.chip.bad i{background:var(--bad)}.chip.wait i{animation:blink 1s infinite}
+@keyframes blink{50%{opacity:.2}}
+#recenter{position:absolute;right:10px;bottom:10px;z-index:500;box-shadow:0 2px 12px #0004;min-height:44px;font-size:14px}
+.stats{padding:12px 16px 4px}
+.big{display:flex;align-items:baseline;gap:8px;justify-content:center}
+.big b{font-size:clamp(68px,24vw,112px);line-height:.92;font-weight:700}
+.big span{font-size:18px;color:var(--mute);font-weight:600}
+.row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;text-align:center;margin-top:10px}
+.row b{display:block;font-size:clamp(30px,9.5vw,44px);line-height:1.05}
+.row span,.row4 span{font-size:13px;color:var(--mute)}
+.row4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;text-align:center;margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
+.row4 b{display:block;font-size:26px;line-height:1.1}
+.st{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-top:10px;min-height:28px}
+.pill{font-size:13px;padding:3px 11px;border-radius:99px;background:var(--card);color:var(--mute);font-weight:600}
+.pill.on{color:var(--good)}.pill.warn{color:var(--bad);background:light-dark(#ffe7e3,#3a1d18)}.pill.acc{color:var(--acc-ink)}
+.ctl{display:flex;gap:10px;padding:8px 16px 14px;justify-content:center}
+.ctl button{flex:1;min-height:62px;font-size:19px;max-width:240px}
+#bStart{max-width:none;min-height:70px;font-size:23px;border-radius:99px;box-shadow:0 6px 20px #ff4b3655}
+</style>
+<section id="v-run" class="view">
+  <div id="lmapw">
+    <div id="lmap"></div>
+    <button id="gps" class="chip wait" type="button"><i></i><span id="gpsT">點這裡開啟 GPS</span></button>
+    <button id="recenter" type="button" hidden>回到目前位置</button>
+  </div>
+  <div class="stats">
+    <div class="big"><b class="num" id="sDist">0.00</b><span>公里</span></div>
+    <div class="row">
+      <div><b class="num" id="sTime">00:00</b><span>時間</span></div>
+      <div><b class="num" id="sPace">--'--"</b><span>目前配速</span></div>
+      <div><b class="num" id="sAvg">--'--"</b><span>平均配速</span></div>
+    </div>
+    <div class="row4">
+      <div><b class="num" id="sSpd">--</b><span>km/h</span></div>
+      <div><b class="num" id="sAlt">--</b><span>海拔 m</span></div>
+      <div><b class="num" id="sGain">0</b><span>爬升 m</span></div>
+      <div><b class="num" id="sKcal">0</b><span>大卡</span></div>
+    </div>
+    <div class="st" id="st"></div>
+  </div>
+  <div class="ctl">
+    <button id="bStart" class="pri" type="button">開始跑步</button>
+    <button id="bLock" type="button" hidden>鎖定</button>
+    <button id="bPause" type="button" hidden>暫停</button>
+    <button id="bResume" class="pri" type="button" hidden>繼續</button>
+    <button id="bEnd" type="button" hidden>結束</button>
+  </div>
+</section>
+
+<style>
+.page{padding:calc(18px + env(safe-area-inset-top)) 16px 28px;max-width:760px;margin:0 auto}
+h1{font-size:34px;line-height:1.08;margin:2px 0 16px}
+h2{font-size:19px;line-height:1.3;margin:28px 0 10px}
+.card{background:var(--card);border-radius:18px;padding:14px 16px}
+.m,.note{color:var(--mute);font-size:14px}
+.note{margin:0 0 12px}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+.btns>*{flex:1 1 140px}
+.card .btn,.card button{background:var(--bg)}
+.tot{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.tot .card{padding:12px}
+.tot b{font-size:34px;display:block;line-height:1;font-weight:700}
+.tot small{color:var(--mute);font-size:13px;display:block}
+.tot .lab{font-weight:700;font-size:14px;color:var(--ink)}
+.weeks{display:flex;gap:6px;height:150px}
+.weeks>div{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:12px;color:var(--mute)}
+.weeks em{font-style:normal;font-size:14px;color:var(--ink);min-height:18px}
+.weeks .b{flex:1;width:100%;display:flex;align-items:flex-end}
+.weeks i{display:block;width:100%;background:light-dark(#ffc2b9,#5a2a22);border-radius:6px 6px 2px 2px;min-height:3px}
+.weeks .now i{background:var(--acc)}
+.pb{display:grid;gap:0}
+.pb a{display:flex;align-items:center;gap:10px;padding:11px 0;border-top:1px solid var(--line);color:inherit;text-decoration:none}
+.pb a:first-child{border-top:0}
+.pb span{flex:1}
+.pb b{font-size:24px;line-height:1}
+.pb small{color:var(--mute);font-size:13px;width:6.5em;text-align:right}
+.list{display:flex;flex-direction:column;gap:8px}
+.run{display:flex;align-items:center;gap:12px;background:var(--card);border-radius:16px;padding:12px 16px;color:inherit;text-decoration:none}
+.run>div{flex:1}
+.run .n{font-weight:700}
+.run b{font-size:34px;line-height:1;font-weight:700;white-space:nowrap}
+.run b small{font-size:15px;color:var(--mute);font-weight:600}
+.tag{font-size:12px;font-weight:600;color:var(--acc-ink);border:1px solid currentColor;border-radius:6px;padding:0 5px;margin-left:4px}
+.empty p{margin:0 0 14px}
+.f{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-top:1px solid var(--line)}
+.f:first-child{border-top:0}
+.f small{display:block;color:var(--mute);font-size:13px}
+.in{display:flex;align-items:center;gap:6px;white-space:nowrap}
+input[type=number],select{font:inherit;font-size:16px;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:10px;min-height:44px;padding:0 10px}
+input[type=number]{width:5.5em}
+.sw{appearance:none;width:52px;height:32px;border-radius:99px;background:var(--line);position:relative;cursor:pointer;flex:none;transition:background .2s}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:26px;height:26px;border-radius:50%;background:#fff;box-shadow:0 1px 3px #0004;transition:transform .2s}
+.sw:checked{background:var(--good)}.sw:checked::after{transform:translateX(20px)}
+.tips ul{margin:0;padding-left:1.2em}.tips li{margin:6px 0}
+</style>
+<section id="v-history" class="view" hidden>
+  <div class="page"><h1>跑步紀錄</h1><div id="hBody"></div></div>
+</section>
+
+<section id="v-settings" class="view" hidden>
+  <div class="page">
+    <h1>設定</h1>
+    <div class="card">
+      <label class="f"><span>體重<small>用來估算卡路里</small></span><span class="in"><input id="kg" type="number" inputmode="decimal" min="20" max="250" step="0.5"> 公斤</span></label>
+      <label class="f"><span>語音播報<small>每跑一公里報時間和配速</small></span><input id="voice" type="checkbox" class="sw"></label>
+      <label class="f"><span>自動暫停<small>停下來（等紅燈）時暫停計時</small></span><input id="auto" type="checkbox" class="sw"></label>
+      <label class="f"><span>GPS 精度門檻<small>訊號比這個差的點不記錄</small></span><select id="acc"><option value="15">嚴格 15 公尺</option><option value="30">一般 30 公尺</option><option value="50">寬鬆 50 公尺</option></select></label>
+    </div>
+    <h2>資料備份</h2>
+    <div class="card">
+      <p class="note">紀錄只存在這支手機的瀏覽器裡。換手機或清除瀏覽器資料前，請先下載備份檔。</p>
+      <div class="btns"><button id="bBackup" type="button">下載備份檔</button><label class="btn" for="fImp">匯入備份或 GPX 檔</label></div>
+      <input id="fImp" type="file" accept=".json,.gpx,application/json,application/gpx+xml,text/xml" hidden>
+      <p class="note" id="stInfo" style="margin:12px 0 0"></p>
+    </div>
+    <h2>使用小提醒</h2>
+    <div class="card tips"><ul>
+      <li>跑步時讓螢幕保持亮著。鎖螢幕或切到別的 App，瀏覽器會停止 GPS。怕誤觸可以按「鎖定」。</li>
+      <li>第一次使用要允許「位置」權限。到戶外等左上角 GPS 變綠燈再開始，距離最準。</li>
+      <li>在 Chrome 右上角選單選「加到主畫面」，就能像 App 一樣從桌面打開。</li>
+      <li>海拔是 GPS 測的高度，可能有 10 到 30 公尺誤差；爬升已經做過平滑處理。</li>
+    </ul></div>
+    <h2>清除資料</h2>
+    <button id="bWipe" type="button" class="bad">刪除全部紀錄</button>
+  </div>
+</section>
+
+<style>
+.dtop{display:flex;align-items:center;gap:6px;padding:calc(8px + env(safe-area-inset-top)) 12px 8px 4px}
+.back{color:var(--acc-ink);text-decoration:none;font-weight:700;min-height:44px;min-width:64px;display:flex;align-items:center;justify-content:center;font-size:17px}
+.dtop h1{font-size:22px;margin:0;line-height:1.2}
+#dmap{height:42vh;min-height:260px;background:var(--line);z-index:0}
+.legend{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mute);padding:8px 16px 0;max-width:760px;margin:0 auto}
+.legend i{flex:1;height:8px;border-radius:4px;background:linear-gradient(90deg,#3d7be0,#f2c230,#e8432e)}
+.dpage{padding-top:14px}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.grid div{background:var(--card);border-radius:14px;padding:10px 12px}
+.grid b{font-size:28px;display:block;line-height:1.1}
+.grid span{font-size:13px;color:var(--mute)}
+.grid .hl b{color:var(--acc-ink)}
+.seg{display:flex;background:var(--card);border-radius:12px;padding:4px;gap:4px}
+.seg button{flex:1;min-height:40px;background:transparent;border-radius:9px;font-size:15px;padding:0 8px}
+.seg button.on{background:var(--ink);color:var(--bg)}
+.seg.sm{margin-top:4px}.seg.sm button{min-height:36px;font-size:14px}
+#chart{width:100%;height:220px;display:block;touch-action:pan-y;user-select:none;-webkit-user-select:none;margin-top:6px}
+#chart .gl{stroke:var(--line);stroke-width:1}
+#chart .ax{fill:var(--mute);font-size:12px;font-family:system-ui,sans-serif}
+#chart .ln{fill:none;stroke-width:2.2;stroke-linejoin:round}
+#chart .cl{stroke:var(--ink);stroke-width:1.2;stroke-dasharray:3 3}
+#readout{margin-top:8px;font-size:15px;min-height:72px}
+#readout .k{color:var(--mute);font-size:13px}
+.rg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 10px;margin-top:4px}
+.rg b{font-size:22px;display:block;line-height:1.1}
+.sp{display:grid;grid-template-columns:3.4em 4.2em minmax(0,1fr) 4.2em;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line);font-size:15px}
+.sp.h{color:var(--mute);font-size:13px;border-top:0;padding-top:0}
+.sp .num{font-size:20px}
+.sp .bar{height:12px;background:var(--line);border-radius:6px;overflow:hidden}
+.sp .bar i{display:block;height:100%;background:var(--teal);border-radius:6px}
+.sp.fast .bar i{background:var(--acc)}.sp.fast .p{color:var(--acc-ink)}
+.sp .r{text-align:right;color:var(--mute)}
+.dact{margin-top:28px}
+</style>
+<section id="v-detail" class="view" hidden>
+  <div class="dtop"><a href="#history" class="back">‹ 返回</a><div><h1 id="dName"></h1><div id="dWhen" class="m"></div></div></div>
+  <div id="dmap"></div>
+  <div class="legend" id="dLeg"><span>慢</span><i></i><span>快</span></div>
+  <div class="page dpage">
+    <div class="grid" id="dSum"></div>
+    <h2>每個時間點的數據</h2>
+    <div class="seg" id="cMode"><button data-m="spd" class="on" type="button">速度</button><button data-m="pace" type="button">配速</button><button data-m="alt" type="button">海拔</button></div>
+    <svg id="chart" role="img" aria-label="跑步曲線"></svg>
+    <div class="seg sm" id="xMode"><button data-x="t" class="on" type="button">橫軸：時間</button><button data-x="d" type="button">橫軸：距離</button></div>
+    <div id="readout" class="card"></div>
+    <h2>每公里分段</h2>
+    <div id="dSplits"></div>
+    <div class="btns dact"><button id="bGpx" type="button">匯出 GPX</button><button id="bRen" type="button">改名稱</button><button id="bDel" type="button" class="bad">刪除這筆</button></div>
+  </div>
+</section>
+
+<style>
+#tabs{position:fixed;left:0;right:0;bottom:0;z-index:900;display:grid;grid-template-columns:repeat(3,1fr);background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+#tabs a{height:var(--tabh);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;color:var(--mute);text-decoration:none;font-size:13px;font-weight:600}
+#tabs a.on{color:var(--acc-ink)}
+#tabs svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#lock{position:fixed;inset:0;z-index:2000;background:#0b0d0e;color:#f2f4f2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:28px;padding:24px;touch-action:none;user-select:none;-webkit-user-select:none}
+#lock .big b{font-size:clamp(90px,30vw,150px)}#lock .big span,#lock .row span{color:#9aa4a8}
+#lock .row{width:100%;max-width:420px}
+#lkBtn{background:#ffffff1c;color:#fff;border-radius:99px;min-height:66px;padding:0 34px;position:relative;overflow:hidden;font-size:18px}
+#lkBtn::before{content:"";position:absolute;inset:0;background:var(--acc);transform:scaleX(0);transform-origin:left;transition:transform .15s}
+#lkBtn.hold::before{transform:scaleX(1);transition:transform 1.2s linear}
+#lkBtn span{position:relative}
+dialog{border:0;border-radius:20px;padding:20px;background:var(--card);color:var(--ink);width:min(92vw,400px)}
+dialog::backdrop{background:#0008}
+dialog h3{margin:0 0 6px;font-size:20px}
+dialog p{margin:0 0 16px;color:var(--mute)}
+#dlgI{width:100%;font:inherit;font-size:16px;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:10px;min-height:46px;padding:0 12px;margin-bottom:16px}
+#dlgB{display:flex;flex-direction:column;gap:8px}
+#dlgB button{background:var(--bg)}#dlgB .pri{background:var(--acc)}
+#toast{position:fixed;left:50%;bottom:calc(var(--tabh) + 16px + env(safe-area-inset-bottom));transform:translate(-50%,20px);opacity:0;z-index:3000;background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:15px;max-width:90vw;pointer-events:none;transition:.25s}
+#toast.on{opacity:1;transform:translate(-50%,0)}
+</style>
+<nav id="tabs">
+  <a href="#run" class="on"><svg viewBox="0 0 24 24"><circle cx="14" cy="4.5" r="2"/><path d="M7 21l3.5-6 3 2.5V22M9.5 11l2-3.5 4 2.5 2.5 3M11.5 7.5L8 9l-2 3.5"/></svg>跑步</a>
+  <a href="#history"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>紀錄</a>
+  <a href="#settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>設定</a>
+</nav>
+<div id="lock" hidden>
+  <div class="big"><b class="num" id="lkDist">0.00</b><span>公里</span></div>
+  <div class="row"><div><b class="num" id="lkTime">00:00</b><span>時間</span></div><div><b class="num" id="lkPace">--'--"</b><span>目前配速</span></div><div><b class="num" id="lkAvg">--'--"</b><span>平均配速</span></div></div>
+  <button id="lkBtn" type="button"><span>長按解鎖</span></button>
+</div>
+<dialog id="dlg"><h3 id="dlgT"></h3><p id="dlgM"></p><input id="dlgI" type="text" maxlength="40" hidden><div id="dlgB"></div></dialog>
+<div id="toast" role="status"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}},del(k){try{localStorage.removeItem(k)}catch(e){}}};
+const S=Object.assign({kg:60,voice:true,auto:true,acc:30},LS.get('rl.set',{}));
+
+/* ---------- 格式 ---------- */
+const pad=n=>String(n).padStart(2,'0');
+function fmtT(ms){let s=Math.max(0,Math.round(ms/1000));const h=Math.floor(s/3600),m=Math.floor(s%3600/60);s%=60;return h?`${h}:${pad(m)}:${pad(s)}`:`${pad(m)}:${pad(s)}`}
+function fmtPace(sec){if(!isFinite(sec)||sec<=0||sec>=3600)return `--'--"`;let m=Math.floor(sec/60),s=Math.round(sec%60);if(s===60){m++;s=0}return `${m}'${pad(s)}"`}
+const fmtKm=m=>(Math.max(0,m)/1000).toFixed(2);
+const hm=t=>{const d=new Date(t);return `${pad(d.getHours())}:${pad(d.getMinutes())}`};
+const hms=t=>{const d=new Date(t);return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`};
+function fmtDT(t){const d=new Date(t);return `${d.getMonth()+1}月${d.getDate()}日（${'日一二三四五六'[d.getDay()]}）${hm(t)}`}
+const fmtD=t=>{const d=new Date(t);return `${d.getFullYear()}/${d.getMonth()+1}/${d.getDate()}`};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function spokenT(ms){const s=Math.round(ms/1000),h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;return (h?h+'小時':'')+(m?m+'分':'')+x+'秒'}
+const spokenPace=sec=>`${Math.floor(sec/60)}分${Math.round(sec%60)}秒`;
+
+/* ---------- 計算 ---------- */
+function hav(a,b){const r=Math.PI/180,dLa=(b.la-a.la)*r,dLo=(b.lo-a.lo)*r;const s=Math.sin(dLa/2)**2+Math.cos(a.la*r)*Math.cos(b.la*r)*Math.sin(dLo/2)**2;return 2*6371008.8*Math.asin(Math.min(1,Math.sqrt(s)))}
+const pack=p=>[p.t,+p.la.toFixed(6),+p.lo.toFixed(6),p.al==null?null:+p.al.toFixed(1),p.ac==null?null:Math.round(p.ac),p.sp==null?null:+p.sp.toFixed(2),Math.round(p.e),p.s,+p.d.toFixed(1)];
+const unpack=a=>({t:a[0],la:a[1],lo:a[2],al:a[3],ac:a[4],sp:a[5],e:a[6],s:a[7],d:a[8]});
+const Elev=()=>({ema:null,ref:null,gain:0,loss:0,min:null,max:null});
+function elevAdd(E,a){if(a==null||!isFinite(a))return;E.ema=E.ema==null?a:E.ema*.8+a*.2;if(E.ref==null)E.ref=E.ema;const df=E.ema-E.ref;if(df>=3){E.gain+=df;E.ref=E.ema}else if(df<=-3){E.loss-=df;E.ref=E.ema}E.min=E.min==null?E.ema:Math.min(E.min,E.ema);E.max=E.max==null?E.ema:Math.max(E.max,E.ema)}
+function speeds(P,win=10000){const v=new Array(P.length).fill(null);let k=0,j=0;for(let i=0;i<P.length;i++){while(P[k].e<P[i].e-win)k++;if(j<i)j=i;while(j+1<P.length&&P[j+1].e<=P[i].e+win)j++;const dt=(P[j].e-P[k].e)/1000;if(dt>=3)v[i]=(P[j].d-P[k].d)/dt}return v}
+function smoothAlt(P){let m=null;return P.map(p=>{if(p.al==null||!isFinite(p.al))return null;m=m==null?p.al:m*.8+p.al*.2;return m})}
+function calcSplits(P){const out=[];let k=1,pe=0,pal=P.length?P[0].al:null;for(let i=1;i<P.length;i++){const a=P[i-1],b=P[i];while(b.d>=k*1000){const f=b.d===a.d?1:(k*1000-a.d)/(b.d-a.d);const e=a.e+f*(b.e-a.e);const al=a.al!=null&&b.al!=null?a.al+f*(b.al-a.al):null;out.push({km:k,ms:e-pe,len:1000,dAl:al!=null&&pal!=null?al-pal:null});pe=e;pal=al;k++}}const L=P[P.length-1];if(L){const rem=L.d-(k-1)*1000;if(rem>=50)out.push({km:k,ms:L.e-pe,len:rem,part:true,dAl:L.al!=null&&pal!=null?L.al-pal:null})}return out}
+function finalize(r,active){const P=r.pts.map(unpack),L=P[P.length-1];r.dist=L?L.d:0;r.active=Math.max(active||0,L?L.e:0);const E=Elev();P.forEach(p=>elevAdd(E,p.al));r.gain=E.gain;r.loss=E.loss;r.amin=E.min;r.amax=E.max;r.vmax=speeds(P).reduce((m,v)=>v!=null&&v>m?v:m,0);r.kcal=Math.round(S.kg*r.dist/1000*1.036);r.sp=calcSplits(P).filter(s=>!s.part).map(s=>Math.round(s.ms));return r}
+function autoName(t){const h=new Date(t).getHours();return h>=4&&h<10?'晨跑':h<14&&h>=10?'午間跑步':h<17&&h>=14?'午後跑步':h<19&&h>=17?'傍晚跑步':'夜跑'}
+
+/* ---------- 資料庫 ---------- */
+const DB={p:null,open(){return this.p||(this.p=new Promise((res,rej)=>{const r=indexedDB.open('runlog',1);r.onupgradeneeded=()=>r.result.createObjectStore('runs',{keyPath:'id'});r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}))},
+ async tx(mode,fn){const db=await this.open();return new Promise((res,rej)=>{const t=db.transaction('runs',mode),q=fn(t.objectStore('runs'));t.oncomplete=()=>res(q&&q.result);t.onerror=()=>rej(t.error)})},
+ all(){return this.tx('readonly',s=>s.getAll())},put(r){return this.tx('readwrite',s=>s.put(r))},del(id){return this.tx('readwrite',s=>s.delete(id))},clear(){return this.tx('readwrite',s=>s.clear())}};
+let runs=[];
+async function loadRuns(){try{runs=(await DB.all())||[]}catch(e){runs=[];toast('無法讀取紀錄資料庫')}runs.sort((a,b)=>b.start-a.start)}
+
+/* ---------- 小工具 ---------- */
+let toastT;function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('on'),3500)}
+function ask(title,msg,btns,input){return new Promise(res=>{const d=$('#dlg'),inp=$('#dlgI');$('#dlgT').textContent=title;$('#dlgM').textContent=msg||'';inp.hidden=input==null;if(input!=null)inp.value=input;$('#dlgB').innerHTML=btns.map(([v,t,c])=>`<button type="button" value="${v}" class="${c||''}">${t}</button>`).join('');const done=v=>{d.close();res(v)};$('#dlgB').onclick=e=>{const b=e.target.closest('button');if(b)done(b.value)};d.oncancel=e=>{e.preventDefault();done('cancel')};d.showModal()})}
+function download(name,text,type){const u=URL.createObjectURL(new Blob([text],{type}));const a=document.createElement('a');a.href=u;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),8000)}
+function say(t){if(!S.voice||!('speechSynthesis' in window))return;try{const u=new SpeechSynthesisUtterance(t);u.lang='zh-TW';speechSynthesis.cancel();speechSynthesis.speak(u)}catch(e){}}
+const set=(s,v)=>{const el=$(s);if(el&&el.textContent!==String(v))el.textContent=v};
+
+/* ---------- 地圖 ---------- */
+const hasL=()=>!!window.L;
+function tiles(m){L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap'}).addTo(m)}
+let liveMap=null,meMark=null,accCirc=null,liveLines=[],lineSeg=-1,follow=true;
+function initLiveMap(){if(!hasL()){$('#lmapw').classList.add('nomap');return}liveMap=L.map('lmap',{zoomControl:false,preferCanvas:true}).setView([23.7,120.9],7);tiles(liveMap);liveMap.on('dragstart',()=>{follow=false;$('#recenter').hidden=false})}
+function addLivePoint(p){if(!liveMap)return;if(p.s!==lineSeg){liveLines.push(L.polyline([],{color:'#ff4b36',weight:5,opacity:.92}).addTo(liveMap));lineSeg=p.s}liveLines[liveLines.length-1].addLatLng([p.la,p.lo])}
+function clearLive(){liveLines.forEach(l=>l.remove());liveLines=[];lineSeg=-1}
+
+/* ---------- GPS ---------- */
+let cur=null,lastFix=null,lastFixRecv=0,watchId=null,wake=null,hiddenAt=0,gpsState='off';
+function gpsMsg(t,c){gpsState=c;const g=$('#gps');g.className='chip '+c;set('#gpsT',t)}
+function startWatch(){if(watchId!=null)return;if(!('geolocation' in navigator)){gpsMsg('這個瀏覽器不支援定位','bad');return}if(!window.isSecureContext){gpsMsg('要用 https 網址才能定位','bad');return}gpsMsg('搜尋 GPS 訊號…','wait');watchId=navigator.geolocation.watchPosition(onPos,onErr,{enableHighAccuracy:true,maximumAge:0,timeout:30000})}
+function onErr(e){if(e.code===1){gpsMsg('沒有定位權限，點這裡看說明','bad');try{navigator.geolocation.clearWatch(watchId)}catch(x){}watchId=null}else gpsMsg('GPS 訊號弱，搜尋中…','wait')}
+function showFix(p){const a=Math.round(p.ac);gpsMsg(`GPS 精度 ±${a} 公尺`,a<=10?'good':a<=S.acc?'ok':'bad');if(!liveMap)return;const ll=[p.la,p.lo];if(!meMark){accCirc=L.circle(ll,{radius:p.ac,weight:0,fillColor:'#2f7cf6',fillOpacity:.15,interactive:false}).addTo(liveMap);meMark=L.circleMarker(ll,{radius:8,weight:3,color:'#fff',fillColor:'#2f7cf6',fillOpacity:1}).addTo(liveMap);liveMap.setView(ll,17)}else{meMark.setLatLng(ll);accCirc.setLatLng(ll).setRadius(p.ac);if(follow)liveMap.panTo(ll)}}
+const activeAt=t=>cur.activeMs+(cur.activeSince!=null?Math.max(0,t-cur.activeSince):0);
+
+function onPos(pos){
+  const c=pos.coords,ok=v=>v!=null&&isFinite(v);
+  const p={t:pos.timestamp||Date.now(),la:c.latitude,lo:c.longitude,al:ok(c.altitude)?c.altitude:null,ac:ok(c.accuracy)?c.accuracy:99,sp:ok(c.speed)?c.speed:null};
+  lastFix=p;lastFixRecv=Date.now();showFix(p);
+  if(!cur||cur.paused)return;
+  if(p.sp!=null)cur.spE=cur.spE==null?p.sp:cur.spE*.7+p.sp*.3;
+  const sm=cur.sm;
+  if(sm&&p.t-sm.t<=5000&&p.ac<=S.acc){p.la=sm.la+(p.la-sm.la)*.45;p.lo=sm.lo+(p.lo-sm.lo)*.45}
+  if(p.ac<=S.acc)cur.sm={la:p.la,lo:p.lo,t:p.t};
+  const L0=cur.last;
+  if(p.ac>(L0?S.acc:Math.min(S.acc,20))){cur.rej++;return}
+  if(!L0){accept(p,0);return}
+  const dt=(p.t-L0.t)/1000;if(dt<=0)return;
+  const d=hav(L0,p);
+  if(d/dt>12){if(++cur.rejRun>=5)accept(p,0);else cur.rej++;return}
+  const minMove=cur.autoP?Math.max(10,Math.min(p.ac,25)):Math.max(4,Math.min(p.ac,20)*.5),still=p.sp!=null&&p.sp<.4&&d<15;
+  if(d<minMove||still){if(S.auto&&!cur.autoP&&p.t-L0.t>8000)setAuto(true,L0.t);return}
+  if(cur.autoP){const back=d/Math.max(p.sp||2.5,1)*1000;setAuto(false,Math.max(cur.pauseAt,p.t-back))}
+  accept(p,d);
+}
+function accept(p,d){
+  p.d=cur.dist+d;p.e=activeAt(p.t);p.s=cur.seg;
+  const prev=cur.pts[cur.pts.length-1];
+  cur.pts.push(p);cur.dist=p.d;cur.last=p;cur.lastRecv=Date.now();cur.rejRun=0;elevAdd(cur.E,p.al);
+  while(cur.dist>=cur.nextKm*1000){const a=prev||p,f=p.d===a.d?1:(cur.nextKm*1000-a.d)/(p.d-a.d),e=a.e+f*(p.e-a.e),ms=e-cur.kmE;cur.kmE=e;cur.lastSplit={km:cur.nextKm,ms};say(`第${cur.nextKm}公里，總時間${spokenT(e)}，這一公里配速${spokenPace(ms/1000)}`);cur.nextKm++}
+  addLivePoint(p);saveCur();renderLive();
+}
+function setAuto(on,at){if(!cur)return;if(on){if(cur.activeSince!=null){cur.activeMs+=Math.max(0,at-cur.activeSince);cur.activeSince=null}cur.autoP=true;cur.pauseAt=at;say('自動暫停')}else{cur.activeSince=at;cur.autoP=false;say('繼續記錄')}saveCur(true);renderLive()}
+
+/* ---------- 跑步流程 ---------- */
+let saveT=0;
+function saveCur(force){if(!cur){LS.del('rl.cur');return}const now=Date.now();if(!force&&now-saveT<4000)return;saveT=now;const {last,E,...o}=cur;LS.set('rl.cur',{...o,pts:cur.pts.map(pack),savedAt:now})}
+async function keepScreenOn(){try{if('wakeLock' in navigator&&!wake){wake=await navigator.wakeLock.request('screen');wake.addEventListener('release',()=>{wake=null;renderLive()})}}catch(e){wake=null}renderLive()}
+function releaseWake(){try{wake&&wake.release()}catch(e){}wake=null}
+function startRun(){startWatch();const now=Date.now();cur={id:'r'+now,start:now,pts:[],dist:0,activeMs:0,activeSince:now,paused:false,autoP:false,pauseAt:0,seg:0,last:null,E:Elev(),nextKm:1,kmE:0,lastSplit:null,rej:0,rejRun:0,spE:null,lastRecv:now};clearLive();follow=true;$('#recenter').hidden=true;say('開始跑步');keepScreenOn();saveCur(true);render()}
+function pauseRun(){const now=Date.now();if(cur.activeSince!=null){cur.activeMs+=Math.max(0,now-cur.activeSince);cur.activeSince=null}cur.paused=true;cur.autoP=false;say('已暫停');saveCur(true);render()}
+function resumeRun(){startWatch();cur.paused=false;cur.autoP=false;cur.activeSince=Date.now();cur.seg++;cur.last=null;cur.lastRecv=Date.now();say('繼續跑步');keepScreenOn();saveCur(true);render()}
+async function endRun(){const v=await ask('結束這次跑步？',`距離 ${fmtKm(cur.dist)} 公里，時間 ${fmtT(activeAt(Date.now()))}`,[['save','儲存','pri'],['cancel','繼續跑',''],['drop','捨棄不存','bad']]);if(v==='save')saveRun();else if(v==='drop')dropRun()}
+async function dropRun(){const v=await ask('確定要捨棄？','這次的紀錄會被刪除，無法復原。',[['yes','捨棄','bad'],['cancel','取消','']]);if(v!=='yes')return;cur=null;saveCur();releaseWake();clearLive();render()}
+async function saveRun(){const now=Date.now(),active=activeAt(now);const r=finalize({id:cur.id,start:cur.start,end:now,name:autoName(cur.start),pts:cur.pts.map(pack)},active);try{await DB.put(r)}catch(e){toast('儲存失敗，紀錄還保留著，請再試一次');return}runs.unshift(r);runs.sort((a,b)=>b.start-a.start);cur=null;saveCur();releaseWake();clearLive();say(`跑步結束，總距離${(r.dist/1000).toFixed(2)}公里`);render();go('#r-'+r.id)}
+
+/* ---------- 跑步畫面 ---------- */
+function curSpeed(){if(!cur||cur.paused||cur.autoP||!cur.pts.length)return NaN;if(Date.now()-cur.lastRecv>12000)return NaN;if(lastFix&&lastFix.sp!=null&&cur.spE!=null&&cur.spE>.3)return cur.spE;const P=cur.pts,L0=P[P.length-1];let k=P.length-1;while(k>0&&P[k-1].e>=L0.e-15000&&P[k-1].s===L0.s)k--;const dt=(L0.e-P[k].e)/1000;return dt<3?NaN:(L0.d-P[k].d)/dt}
+function renderLive(){
+  const el=cur?activeAt(Date.now()):0,v=curSpeed(),pace=v>.3?1000/v:NaN,avg=cur&&cur.dist>50?el/cur.dist:NaN;
+  set('#sDist',cur?fmtKm(cur.dist):'0.00');set('#sTime',fmtT(el));set('#sPace',fmtPace(pace));set('#sAvg',fmtPace(avg));
+  set('#sSpd',isFinite(v)&&v>.3?(v*3.6).toFixed(1):'--');set('#sAlt',lastFix&&lastFix.al!=null?Math.round(lastFix.al):'--');
+  set('#sGain',cur?Math.round(cur.E.gain):0);set('#sKcal',cur?Math.round(S.kg*cur.dist/1000*1.036):0);
+  set('#lkDist',cur?fmtKm(cur.dist):'0.00');set('#lkTime',fmtT(el));set('#lkPace',fmtPace(pace));set('#lkAvg',fmtPace(avg));
+  const ps=[];
+  if(!cur){if(gpsState==='good')ps.push(['on','GPS 訊號良好，可以開始']);else if(lastFix)ps.push(['','等 GPS 變綠燈再開始，距離比較準'])}
+  else{
+    if(cur.paused)ps.push(['warn','已暫停']);else if(cur.autoP)ps.push(['warn','自動暫停中，開始移動就會繼續']);
+    if(!cur.paused)ps.push(wake?['on','螢幕常亮中']:['warn','請保持螢幕亮著，關螢幕會停止記錄']);
+    if(cur.lastSplit)ps.push(['acc',`第 ${cur.lastSplit.km} 公里 ${fmtPace(cur.lastSplit.ms/1000)}`]);
+  }
+  const h=ps.map(([c,t])=>`<span class="pill ${c}">${t}</span>`).join('');if($('#st').innerHTML!==h)$('#st').innerHTML=h;
+}
+function render(){const run=!!cur&&!cur.paused,pau=!!cur&&cur.paused;$('#bStart').hidden=!!cur;$('#bLock').hidden=!run;$('#bPause').hidden=!run;$('#bResume').hidden=!pau;$('#bEnd').hidden=!cur;renderLive()}
+
+/* ---------- 鎖定 ---------- */
+let holdT=null;
+function lockOn(){$('#lock').hidden=false;renderLive()}
+const lkb=$('#lkBtn');
+lkb.addEventListener('pointerdown',e=>{e.preventDefault();lkb.classList.add('hold');holdT=setTimeout(()=>{lkb.classList.remove('hold');$('#lock').hidden=true},1200)});
+['pointerup','pointerleave','pointercancel'].forEach(x=>lkb.addEventListener(x,()=>{clearTimeout(holdT);lkb.classList.remove('hold')}));
+$('#lock').addEventListener('contextmenu',e=>e.preventDefault());
+
+/* ---------- 紀錄列表 ---------- */
+function weekStart(t){const d=new Date(t);d.setHours(0,0,0,0);d.setDate(d.getDate()-(d.getDay()+6)%7);return d}
+function bestWin(a,k){if(!a||a.length<k)return null;let s=0,b=Infinity;for(let i=0;i<a.length;i++){s+=a[i];if(i>=k)s-=a[i-k];if(i>=k-1)b=Math.min(b,s)}return b}
+function renderHistory(){
+  const H=$('#hBody');
+  if(!runs.length){H.innerHTML=`<div class="card empty"><p>還沒有紀錄。到「跑步」按開始，跑完儲存就會出現在這裡。想先看看跑完的畫面長怎樣，可以產生一筆示範紀錄。</p><div class="btns"><button type="button" data-act="demo">產生示範紀錄</button><label for="fImp" class="btn">匯入 GPX 檔</label></div></div>`;return}
+  const real=runs.filter(r=>!r.demo),ws=weekStart(Date.now()),now=new Date(),ms=new Date(now.getFullYear(),now.getMonth(),1).getTime();
+  const sum=f=>{const a=real.filter(f);return{n:a.length,d:a.reduce((s,r)=>s+r.dist,0),t:a.reduce((s,r)=>s+r.active,0)}};
+  const T=[['本週',sum(r=>r.start>=ws.getTime())],['本月',sum(r=>r.start>=ms)],['累計',sum(()=>true)]];
+  const W=[];for(let i=7;i>=0;i--){const a=new Date(ws);a.setDate(a.getDate()-7*i);const b=new Date(a);b.setDate(b.getDate()+7);W.push({lab:`${a.getMonth()+1}/${a.getDate()}`,km:real.filter(r=>r.start>=a.getTime()&&r.start<b.getTime()).reduce((s,r)=>s+r.dist,0)/1000,now:i===0})}
+  const mx=Math.max(1,...W.map(w=>w.km));
+  const pb=[];
+  const top=(arr,f)=>arr.reduce((b,r)=>{const v=f(r);return v!=null&&(b==null||v<b.v)?{v,r}:b},null);
+  let x=top(real,r=>-r.dist);if(x&&x.r.dist>0)pb.push(['最長距離',fmtKm(x.r.dist)+' km',x.r]);
+  x=top(real.filter(r=>r.dist>=1000),r=>r.active/r.dist);if(x)pb.push(['最快平均配速',fmtPace(x.v),x.r]);
+  for(const k of [1,3,5,10,21]){x=top(real,r=>bestWin(r.sp,k));if(x)pb.push([k===21?'最快半馬 21 公里':`最快 ${k} 公里`,fmtT(x.v),x.r])}
+  x=top(real,r=>-r.gain);if(x&&x.r.gain>=5)pb.push(['最多爬升',Math.round(x.r.gain)+' m',x.r]);
+  H.innerHTML=`<div class="tot">${T.map(([l,s])=>`<div class="card"><small class="lab">${l}</small><b class="num">${(s.d/1000).toFixed(1)}</b><small>公里・${s.n} 次</small><small>${fmtT(s.t)}</small></div>`).join('')}</div>
+  <h2>最近 8 週距離（公里）</h2><div class="card"><div class="weeks">${W.map(w=>`<div class="${w.now?'now':''}"><em class="num">${w.km?w.km.toFixed(1):''}</em><span class="b"><i style="height:${w.km/mx*100}%"></i></span><span>${w.now?'本週':w.lab}</span></div>`).join('')}</div></div>
+  ${pb.length?`<h2>個人最佳</h2><div class="card pb">${pb.map(([l,v,r])=>`<a href="#r-${r.id}"><span>${l}</span><b class="num">${v}</b><small>${fmtD(r.start)}</small></a>`).join('')}</div>`:''}
+  <h2>全部紀錄（${runs.length}）</h2><div class="list">${runs.map(r=>`<a class="run" href="#r-${r.id}"><div><div class="n">${esc(r.name)}${r.demo?'<span class="tag">示範</span>':''}</div><div class="m">${fmtDT(r.start)}</div><div class="m">${fmtT(r.active)}・配速 ${fmtPace(r.active/r.dist)}</div></div><b class="num">${fmtKm(r.dist)}<small> km</small></b></a>`).join('')}</div>`;
+}
+$('#hBody').addEventListener('click',e=>{const b=e.target.closest('[data-act=demo]');if(b)makeDemo()});
+
+/* ---------- 單筆詳細 ---------- */
+let dRun=null,dP=[],dV=[],dA=[],dMap=null,dMark=null,cMode='spd',xMode='t',CX=null;
+const ramp=[[61,123,224],[242,194,48],[232,67,46]];
+function col(t){t=Math.max(0,Math.min(1,t));const i=t<.5?0:1,f=t<.5?t*2:(t-.5)*2,a=ramp[i],b=ramp[i+1];return `rgb(${a.map((v,k)=>Math.round(v+(b[k]-v)*f)).join(',')})`}
+function quant(arr,q){const a=arr.filter(v=>v!=null).sort((x,y)=>x-y);return a.length?a[Math.min(a.length-1,Math.floor(q*a.length))]:0}
+function openDetail(id){
+  const r=runs.find(x=>x.id===id);
+  if(!r){$('#dName').textContent='找不到這筆紀錄';$('#dWhen').textContent='';$('#dSum').innerHTML='';$('#dSplits').innerHTML='';$('#chart').innerHTML='';$('#readout').textContent='';return}
+  dRun=r;dP=r.pts.map(unpack);dV=speeds(dP);dA=smoothAlt(dP);
+  $('#dName').textContent=r.name;
+  const totalMs=(r.end||r.start)-r.start;
+  $('#dWhen').textContent=`${fmtDT(r.start)} – ${hm(r.end||r.start)}${totalMs-r.active>60000?`，含暫停共 ${fmtT(totalMs)}`:''}`;
+  const avgV=r.active>0?r.dist/(r.active/1000):0;
+  const items=[[fmtKm(r.dist),'公里',1],[fmtT(r.active),'運動時間'],[fmtPace(r.active/r.dist),'平均配速',1],[(avgV*3.6).toFixed(1),'平均 km/h'],[(r.vmax*3.6).toFixed(1),'最高 km/h'],[r.kcal,'大卡（估算）'],[Math.round(r.gain),'爬升 m'],[Math.round(r.loss),'下降 m'],[r.amin==null?'--':`${Math.round(r.amin)}–${Math.round(r.amax)}`,'海拔範圍 m']];
+  $('#dSum').innerHTML=items.map(([v,l,h])=>`<div class="${h?'hl':''}"><b class="num">${esc(v)}</b><span>${l}</span></div>`).join('');
+  renderSplits();
+  $('#readout').innerHTML='<span class="k">在曲線上點一下或左右滑動，就會顯示那個時間點的速度、配速、海拔，並在地圖上標出位置。</span>';
+  CX=null;drawMap();requestAnimationFrame(drawChart);
+}
+function drawMap(){
+  if(dMap){dMap.remove();dMap=null;dMark=null}
+  if(!hasL()||!dP.length){$('#dmap').hidden=!hasL()?true:false;return}
+  $('#dmap').hidden=false;
+  dMap=L.map('dmap',{preferCanvas:true,zoomControl:false});tiles(dMap);
+  const lo=quant(dV,.1),hi=quant(dV,.9),span=hi-lo||1;
+  let seg=[[dP[0].la,dP[0].lo]],bucket=-1;
+  const flush=()=>{if(seg.length>1)L.polyline(seg,{color:col(bucket/10),weight:6,opacity:.95}).addTo(dMap)};
+  for(let i=1;i<dP.length;i++){
+    const a=dP[i-1],b=dP[i];
+    if(b.s!==a.s){flush();seg=[[b.la,b.lo]];bucket=-1;continue}
+    const v=dV[i]!=null?dV[i]:dV[i-1],bk=v==null?5:Math.round(Math.max(0,Math.min(1,(v-lo)/span))*10);
+    if(bucket===-1)bucket=bk;
+    if(bk!==bucket){seg.push([b.la,b.lo]);flush();seg=[[b.la,b.lo]];bucket=bk}else seg.push([b.la,b.lo]);
+  }
+  flush();
+  const s=dP[0],e=dP[dP.length-1];
+  L.circleMarker([s.la,s.lo],{radius:8,weight:3,color:'#fff',fillColor:'#1fa35b',fillOpacity:1}).bindTooltip('起點').addTo(dMap);
+  L.circleMarker([e.la,e.lo],{radius:8,weight:3,color:'#fff',fillColor:'#121517',fillOpacity:1}).bindTooltip('終點').addTo(dMap);
+  dMap.fitBounds(L.latLngBounds(dP.map(p=>[p.la,p.lo])),{padding:[24,24]});
+}
+function nice(min,max,n){if(min===max){min-=1;max+=1}const st0=(max-min)/n,mag=10**Math.floor(Math.log10(st0)),st=[1,2,2.5,5,10].map(x=>x*mag).find(x=>x>=st0);const a=Math.floor(min/st)*st,b=Math.ceil(max/st)*st,t=[];for(let v=a;v<=b+st/2;v+=st)t.push(+v.toFixed(6));return{a,b,t}}
+function nearest(xs,x){let lo=0,hi=xs.length-1;while(hi-lo>1){const m=(lo+hi)>>1;if(xs[m]<x)lo=m;else hi=m}return Math.abs(xs[lo]-x)<=Math.abs(xs[hi]-x)?lo:hi}
+function drawChart(){
+  const svg=$('#chart');if(!dRun||$('#v-detail').hidden)return;
+  const P=dP,n=P.length,W=svg.clientWidth||340,H=220,ml=46,mr=12,mt=22,mb=26,iw=W-ml-mr,ih=H-mt-mb;
+  svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
+  if(n<2){svg.innerHTML=`<text x="${W/2}" y="${H/2}" text-anchor="middle" class="ax">資料點太少，畫不出曲線</text>`;CX=null;return}
+  const xs=P.map(p=>xMode==='t'?p.e/60000:p.d/1000);
+  const ys=cMode==='spd'?dV.map(v=>v==null?null:v*3.6):cMode==='pace'?dV.map(v=>v==null||v<.5?null:Math.min(1000/v/60,15)):dA;
+  let lo=Infinity,hi=-Infinity;ys.forEach(v=>{if(v!=null){lo=Math.min(lo,v);hi=Math.max(hi,v)}});
+  if(!isFinite(lo)){svg.innerHTML=`<text x="${W/2}" y="${H/2}" text-anchor="middle" class="ax">${cMode==='alt'?'這筆紀錄沒有海拔資料':'沒有資料'}</text>`;CX=null;return}
+  if(cMode==='alt'){lo-=3;hi+=3}else if(cMode==='spd')lo=Math.max(0,lo);
+  const nk=nice(lo,hi,4),x0=xs[0],x1=xs[n-1]>x0?xs[n-1]:x0+1,inv=cMode==='pace';
+  const X=x=>ml+(x-x0)/(x1-x0)*iw,Y=v=>inv?mt+(v-nk.a)/(nk.b-nk.a)*ih:mt+(nk.b-v)/(nk.b-nk.a)*ih;
+  const color=cMode==='alt'?'var(--teal)':'var(--acc)';
+  const step=Math.max(1,Math.floor(n/600));let d='',pen=false,area='',first=null,lastX=null;
+  for(let i=0;i<n;i+=step){const y=ys[i];if(y==null||(i>0&&P[i].s!==P[Math.max(0,i-step)].s&&cMode!=='alt')){pen=false;if(y==null)continue}const px=X(xs[i]).toFixed(1),py=Y(y).toFixed(1);d+=(pen?'L':'M')+px+' '+py;pen=true;if(cMode==='alt'){area+=(first==null?'M':'L')+px+' '+py;if(first==null)first=px;lastX=px}}
+  let g='';
+  nk.t.forEach(t=>{const y=Y(t).toFixed(1);g+=`<line x1="${ml}" x2="${W-mr}" y1="${y}" y2="${y}" class="gl"/><text x="${ml-6}" y="${+y+4}" text-anchor="end" class="ax">${inv?fmtPace(t*60):+t.toFixed(1)}</text>`});
+  const xk=nice(x0,x1,W<420?3:5);xk.t.filter(t=>t>=x0&&t<=x1).forEach(t=>{g+=`<text x="${X(t).toFixed(1)}" y="${H-6}" text-anchor="middle" class="ax">${+t.toFixed(1)}${xMode==='t'?' 分':' km'}</text>`});
+  const unit={spd:'速度 km/h',pace:'配速（越上面越快）',alt:'海拔 公尺'}[cMode];
+  svg.innerHTML=`${g}<text x="${ml}" y="13" class="ax">${unit}</text>${area?`<path d="${area}L${lastX} ${mt+ih}L${first} ${mt+ih}Z" fill="${color}" opacity=".15"/>`:''}<path d="${d}" class="ln" stroke="${color}"/><g id="cur" visibility="hidden"><line id="curL" y1="${mt}" y2="${mt+ih}" class="cl"/><circle id="curC" r="5.5" fill="${color}" stroke="var(--card)" stroke-width="2"/></g>`;
+  CX={xs,ys,X,Y,x0,x1,ml,iw};
+  if(CX&&lastIdx!=null)showAt(lastIdx);
+}
+let lastIdx=null;
+function showAt(i){
+  if(!CX||i==null||!dP[i])return;lastIdx=i;
+  const p=dP[i],v=dV[i],x=CX.X(CX.xs[i]),y=CX.ys[i];
+  const g=$('#cur');if(g){g.setAttribute('visibility','visible');$('#curL').setAttribute('x1',x);$('#curL').setAttribute('x2',x);const c=$('#curC');if(y!=null){c.setAttribute('cx',x);c.setAttribute('cy',CX.Y(y));c.style.display=''}else c.style.display='none'}
+  $('#readout').innerHTML=`<span class="k">時刻 ${hms(p.t)}・第 ${fmtT(p.e)}・${(p.d/1000).toFixed(2)} 公里</span><div class="rg"><div><b class="num">${v!=null?(v*3.6).toFixed(1):'--'}</b><span class="k">km/h</span></div><div><b class="num">${fmtPace(v>.3?1000/v:NaN)}</b><span class="k">配速</span></div><div><b class="num">${dA[i]!=null?Math.round(dA[i]):'--'}</b><span class="k">海拔 m</span></div></div>`;
+  if(dMap){if(!dMark)dMark=L.circleMarker([p.la,p.lo],{radius:9,weight:3,color:'#fff',fillColor:'#2f7cf6',fillOpacity:1}).addTo(dMap);else dMark.setLatLng([p.la,p.lo])}
+}
+function scrub(e){if(!CX)return;const r=$('#chart').getBoundingClientRect(),px=e.clientX-r.left,xv=CX.x0+(px-CX.ml)/CX.iw*(CX.x1-CX.x0);showAt(nearest(CX.xs,xv))}
+const chart=$('#chart');let scrubbing=false;
+chart.addEventListener('pointerdown',e=>{scrubbing=true;scrub(e)});
+chart.addEventListener('pointermove',e=>{if(scrubbing||e.pointerType==='mouse')scrub(e)});
+addEventListener('pointerup',()=>scrubbing=false);addEventListener('pointercancel',()=>scrubbing=false);
+$('#cMode').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;cMode=b.dataset.m;$$('#cMode button').forEach(x=>x.classList.toggle('on',x===b));drawChart()});
+$('#xMode').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;xMode=b.dataset.x;$$('#xMode button').forEach(x=>x.classList.toggle('on',x===b));drawChart()});
+new ResizeObserver(()=>drawChart()).observe(chart);
+function renderSplits(){
+  const SP=calcSplits(dP);
+  if(!SP.length){$('#dSplits').innerHTML='<p class="m">還不到 1 公里，沒有分段。</p>';return}
+  const pc=SP.map(s=>s.ms/1000/(s.len/1000)),full=SP.map((s,i)=>s.part?null:pc[i]);
+  const fv=full.filter(v=>v!=null),fast=fv.length>1?Math.min(...fv):null,slow=fv.length>1?Math.max(...fv):null,best=Math.min(...pc);
+  $('#dSplits').innerHTML=`<div class="sp h"><span>公里</span><span>配速</span><span></span><span class="r">高度</span></div>`+SP.map((s,i)=>{const isF=full[i]!=null&&full[i]===fast,isS=full[i]!=null&&full[i]===slow;return `<div class="sp ${isF?'fast':''}"><span class="num">${s.part?(s.len/1000).toFixed(2):s.km}</span><span class="num p">${fmtPace(pc[i])}</span><span class="bar" title="${isF?'最快':isS?'最慢':''}"><i style="width:${Math.max(8,best/pc[i]*100).toFixed(1)}%"></i></span><span class="r">${s.dAl==null?'':(s.dAl>=0?'+':'')+Math.round(s.dAl)+' m'}</span></div>`}).join('')+(fast!=null?`<p class="m">紅色是最快的一公里（${fmtPace(fast)}），最慢的一公里是 ${fmtPace(slow)}。</p>`:'');
+}
+function toGPX(r){const P=r.pts.map(unpack);let s=null,b='';P.forEach(p=>{if(p.s!==s){if(s!==null)b+='</trkseg>';b+='<trkseg>';s=p.s}b+=`<trkpt lat="${p.la}" lon="${p.lo}">${p.al!=null?`<ele>${p.al}</ele>`:''}<time>${new Date(p.t).toISOString()}</time></trkpt>`});if(s!==null)b+='</trkseg>';return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="RunLog" xmlns="http://www.topografix.com/GPX/1/1"><metadata><name>${esc(r.name)}</name><time>${new Date(r.start).toISOString()}</time></metadata><trk><name>${esc(r.name)}</name><type>running</type>${b}</trk></gpx>`}
+const stamp=t=>{const d=new Date(t);return `${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}`};
+$('#bGpx').onclick=()=>{if(dRun)download(`run-${stamp(dRun.start)}.gpx`,toGPX(dRun),'application/gpx+xml')};
+$('#bRen').onclick=async()=>{if(!dRun)return;const v=await ask('改名稱','',[['ok','儲存','pri'],['cancel','取消','']],dRun.name);const t=$('#dlgI').value.trim();if(v==='ok'&&t){dRun.name=t.slice(0,40);await DB.put(dRun);$('#dName').textContent=dRun.name}};
+$('#bDel').onclick=async()=>{if(!dRun)return;const v=await ask('刪除這筆紀錄？',`${dRun.name}，${fmtKm(dRun.dist)} 公里。刪除後無法復原。`,[['yes','刪除','bad'],['cancel','取消','']]);if(v!=='yes')return;await DB.del(dRun.id);runs=runs.filter(r=>r.id!==dRun.id);dRun=null;toast('已刪除');go('#history')};
+
+/* ---------- 匯入、備份、示範 ---------- */
+function fromGPX(text,fname){
+  const doc=new DOMParser().parseFromString(text,'application/xml');
+  const segs=[...doc.getElementsByTagName('trkseg')],groups=segs.length?segs.map(s=>[...s.getElementsByTagName('trkpt')]):[[...doc.getElementsByTagName('trkpt')]];
+  const pts=[];let d=0,e=0;
+  groups.forEach((g,gi)=>{let prev=null;g.forEach(nd=>{const la=+nd.getAttribute('lat'),lo=+nd.getAttribute('lon'),el=nd.getElementsByTagName('ele')[0],tm=nd.getElementsByTagName('time')[0],t=tm?Date.parse(tm.textContent):NaN;if(!isFinite(la)||!isFinite(lo)||!isFinite(t))return;const p={t,la,lo,al:el&&isFinite(+el.textContent)?+el.textContent:null,ac:null,sp:null,s:gi};if(prev){const dd=hav(prev,p),dt=(t-prev.t)/1000;if(dt>0){if(!(dt>20&&dd/dt<.5))e+=dt*1000;if(dd/dt<12)d+=dd}}p.d=d;p.e=e;pts.push(p);prev=p})});
+  if(pts.length<2)throw new Error('檔案裡沒有含時間的軌跡點');
+  const nm=doc.getElementsByTagName('name')[0];
+  return finalize({id:'g'+pts[0].t,start:pts[0].t,end:pts[pts.length-1].t,name:(nm&&nm.textContent.trim()||fname.replace(/\.gpx$/i,'')).slice(0,40),pts:pts.map(pack),src:'gpx'});
+}
+$('#fImp').onchange=async e=>{
+  const f=e.target.files[0];e.target.value='';if(!f)return;
+  try{
+    const text=await f.text();
+    if(text.trim().startsWith('{')){const o=JSON.parse(text),list=Array.isArray(o.runs)?o.runs:[];let n=0;for(const r of list){if(!r||!Array.isArray(r.pts)||!r.pts.length)continue;const x=finalize({id:/^[\w-]{1,40}$/.test(r.id)?r.id:'i'+Date.now()+n,start:+r.start||r.pts[0][0],end:+r.end||r.pts[r.pts.length-1][0],name:String(r.name||'跑步').slice(0,40),demo:!!r.demo,pts:r.pts},+r.active||0);await DB.put(x);n++}await loadRuns();renderHistory();updInfo();toast(`已匯入 ${n} 筆紀錄`)}
+    else if(/<gpx/i.test(text)){const r=fromGPX(text,f.name);await DB.put(r);await loadRuns();updInfo();toast('已匯入 GPX');go('#r-'+r.id)}
+    else toast('看不懂這個檔案，請選備份檔（.json）或 GPX 檔');
+  }catch(err){toast('匯入失敗：'+err.message)}
+};
+$('#bBackup').onclick=()=>{if(!runs.length){toast('目前沒有紀錄可以備份');return}download(`run-backup-${stamp(Date.now())}.json`,JSON.stringify({app:'run-log',v:1,exported:new Date().toISOString(),runs}),'application/json');toast('備份檔已下載')};
+$('#bWipe').onclick=async()=>{if(!runs.length){toast('目前沒有紀錄');return}const v=await ask('刪除全部紀錄？',`共 ${runs.length} 筆紀錄會全部刪除，無法復原。建議先下載備份檔。`,[['yes','全部刪除','bad'],['cancel','取消','']]);if(v!=='yes')return;await DB.clear();runs=[];updInfo();toast('已全部刪除')};
+function updInfo(){set('#stInfo',`目前存了 ${runs.length} 筆紀錄。`)}
+async function makeDemo(){
+  const c0=lastFix?lastFix.la:25.0329,c1=lastFix?lastFix.lo:121.5354,a=430,b=300,kx=111320*Math.cos(c0*Math.PI/180),ky=110574;
+  const t0=new Date();t0.setDate(t0.getDate()-1);t0.setHours(6,30,0,0);
+  let sd=7;const R=()=>(sd=sd*16807%2147483647)/2147483647;
+  let t=t0.getTime(),e=0,d=0,th=0,prev=null,stop=0,stopped=false;const pts=[];
+  while(d<5300){
+    const dt=2;t+=dt*1000;
+    if(!stopped&&d>3400){stop=36;stopped=true}
+    if(stop>0){stop-=dt;continue}
+    let v=3.05+.3*Math.sin(t/160000)+(R()-.5)*.3;if(d>2000&&d<3000)v-=.45;if(d>4300)v+=.35;
+    th+=v*dt/Math.sqrt((a*Math.sin(th))**2+(b*Math.cos(th))**2);
+    const p={t,la:c0+(b*Math.sin(th)+(R()-.5)*3)/ky,lo:c1+(a*Math.cos(th)+(R()-.5)*3)/kx,al:38+8*Math.sin(th)+5*Math.sin(th*2.3)+(R()-.5)*1.5,ac:4+R()*5,sp:v,s:0};
+    if(prev)d+=hav(prev,p);e+=prev?dt*1000:0;p.d=d;p.e=e;pts.push(p);prev=p;
+  }
+  const r=finalize({id:'demo'+Date.now(),start:pts[0].t,end:pts[pts.length-1].t,name:'示範紀錄',demo:true,pts:pts.map(pack)});
+  await DB.put(r);runs.push(r);runs.sort((x,y)=>y.start-x.start);updInfo();go('#r-'+r.id);
+}
+
+/* ---------- 頁面切換 ---------- */
+function go(h){if(location.hash!==h)location.hash=h;else route()}
+function route(){
+  const h=(location.hash||'#run').slice(1);let v=h;
+  if(h.startsWith('r-'))v='detail';else if(!['run','history','settings'].includes(h))v='run';
+  $$('.view').forEach(x=>x.hidden=x.id!=='v-'+v);
+  $$('#tabs a').forEach(a=>{const t=a.getAttribute('href').slice(1);a.classList.toggle('on',t===v||(v==='detail'&&t==='history'))});
+  if(v==='run'&&liveMap)setTimeout(()=>liveMap.invalidateSize(),0);
+  if(v==='history')renderHistory();
+  if(v==='settings')updInfo();
+  if(v==='detail'){lastIdx=null;openDetail(h.slice(2))}
+  scrollTo(0,0);
+}
+addEventListener('hashchange',route);
+
+/* ---------- 綁定 ---------- */
+$('#bStart').onclick=startRun;$('#bPause').onclick=pauseRun;$('#bResume').onclick=resumeRun;$('#bEnd').onclick=endRun;$('#bLock').onclick=lockOn;
+$('#recenter').onclick=()=>{follow=true;$('#recenter').hidden=true;if(lastFix&&liveMap)liveMap.setView([lastFix.la,lastFix.lo],Math.max(liveMap.getZoom(),16))};
+$('#gps').onclick=()=>{if(gpsState==='bad'&&watchId==null&&window.isSecureContext&&'geolocation' in navigator){ask('需要定位權限','請在 Chrome 網址列左邊點一下設定圖示 → 權限 → 位置，改成「允許」，然後重新整理這個頁面。',[['retry','我設定好了，再試一次','pri'],['cancel','關閉','']]).then(v=>{if(v==='retry')startWatch()})}else startWatch()};
+const fs={kg:$('#kg'),voice:$('#voice'),auto:$('#auto'),acc:$('#acc')};
+fs.kg.value=S.kg;fs.voice.checked=S.voice;fs.auto.checked=S.auto;fs.acc.value=String(S.acc);
+Object.values(fs).forEach(el=>el.addEventListener('change',()=>{S.kg=Math.min(250,Math.max(20,+fs.kg.value||60));S.voice=fs.voice.checked;S.auto=fs.auto.checked;S.acc=+fs.acc.value||30;LS.set('rl.set',S);if(!S.auto&&cur&&cur.autoP)setAuto(false,Date.now())}));
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){if(cur&&!cur.paused)keepScreenOn();if(hiddenAt&&cur&&!cur.paused&&Date.now()-hiddenAt>15000)toast(`剛才離開畫面 ${fmtT(Date.now()-hiddenAt)}，這段時間 GPS 可能中斷，路線會用直線連起來`);hiddenAt=0}else{hiddenAt=Date.now();saveCur(true)}});
+addEventListener('pagehide',()=>saveCur(true));
+setInterval(()=>{
+  if(cur&&!cur.paused&&!cur.autoP&&S.auto&&cur.last&&Date.now()-cur.lastRecv>12000&&!(lastFix&&lastFix.sp!=null&&lastFix.sp>1))setAuto(true,cur.last.t);
+  if(watchId!=null&&lastFixRecv&&Date.now()-lastFixRecv>15000)gpsMsg('GPS 訊號中斷，搜尋中…','wait');
+  renderLive();
+},1000);
+window._feed=onPos;
+
+/* ---------- 啟動 ---------- */
+(async()=>{
+  initLiveMap();render();
+  try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
+  await loadRuns();route();
+  try{if(navigator.permissions){const st=await navigator.permissions.query({name:'geolocation'});if(st.state==='granted')startWatch()}}catch(e){}
+  const o=LS.get('rl.cur',null);
+  if(o&&Array.isArray(o.pts)){
+    const pts=o.pts.map(unpack);cur={...o,pts,last:null,E:Elev(),lastRecv:Date.now()};pts.forEach(p=>{elevAdd(cur.E,p.al);addLivePoint(p)});
+    if(cur.activeSince!=null){cur.activeMs+=Math.max(0,(o.savedAt||Date.now())-cur.activeSince);cur.activeSince=null}
+    if(pts.length)cur.activeMs=Math.max(cur.activeMs,pts[pts.length-1].e);
+    cur.paused=true;cur.autoP=false;render();
+    const v=await ask('上次的跑步還沒結束',`已記錄 ${fmtKm(cur.dist)} 公里、${fmtT(cur.activeMs)}。`,[['go','繼續記錄','pri'],['save','結束並儲存',''],['drop','捨棄','bad']]);
+    if(v==='go')resumeRun();else if(v==='save')saveRun();else if(v==='drop')dropRun();
+  }
+})();
+}
+</script>
+</body>
+</html>
